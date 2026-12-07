@@ -10,7 +10,8 @@ import { useSitePreferences, type Lang } from "./SitePreferencesContext";
 import { publicAssetUrl } from "../utils/publicAssetUrl";
 
 const CURRENT_YEAR = new Date().getFullYear();
-const SITE_ICON_SRC = "/works/icon/leonardozi_icon_ani.webm";
+const SITE_ICON_SRC = "/works/icon/leonardozi_icon_ani.png";
+const SITE_ICON_STATIC_SRC = "/works/icon/leonardozi_icon.png";
 addCollection(materialSymbolsLight);
 
 const TOC_BUTTON_CLASS =
@@ -24,35 +25,24 @@ function formatCommitIsoToDisplay(iso: string): string | null {
 }
 
 function SiteMark() {
+  const [animationFailed, setAnimationFailed] = useState(false);
+
+  // APNG 保留透明度，避免部分 iOS Safari 将 VP9 WebM 的透明区域显示为黑色。
+  // 资源内设为只播放一次，结束后停在末帧；不支持动画 PNG 时也显示末帧。
   return (
-    <video
-      key={SITE_ICON_SRC}
-      src={SITE_ICON_SRC}
-      aria-label="leonardozi.fun"
-      width={28}
-      height={28}
-      className="h-[28px] w-[28px] shrink-0 object-contain"
-      muted
-      playsInline
-      autoPlay
-      preload="auto"
-      controls={false}
-      onLoadedMetadata={(e) => {
-        // 确保每次加载都从 0 开始播放（避免 bfcache/恢复策略导致停在末帧）
-        const v = e.currentTarget;
-        try {
-          v.currentTime = 0;
-        } catch {
-          // ignore
-        }
-        v.play().catch(() => undefined);
-      }}
-      onEnded={(e) => {
-        // 不循环，停在最后一帧
-        e.currentTarget.pause();
-      }}
-      onContextMenu={(e) => e.preventDefault()}
-    />
+    <picture className="block h-[28px] w-[28px] shrink-0">
+      <source media="(prefers-reduced-motion: reduce)" srcSet={SITE_ICON_STATIC_SRC} />
+      <img
+        src={animationFailed ? SITE_ICON_STATIC_SRC : SITE_ICON_SRC}
+        alt="leonardozi.fun"
+        width={28}
+        height={28}
+        className="block h-full w-full object-contain"
+        draggable={false}
+        onError={() => setAnimationFailed(true)}
+        onContextMenu={(e) => e.preventDefault()}
+      />
+    </picture>
   );
 }
 
