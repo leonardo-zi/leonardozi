@@ -55,6 +55,14 @@ jobs:
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
+          deploy_phase='初始化部署'
+          trap 'deploy_exit_code=$?; printf "::error::阶段「%s」失败，退出码 %s。\n" "$deploy_phase" "$deploy_exit_code"; exit "$deploy_exit_code"' ERR
+          log_phase() {
+            deploy_phase="$1"
+            printf '\n[%s UTC] %s\n' "$(date -u '+%H:%M:%S')" "$deploy_phase"
+          }
+
+          log_phase '[1/4] 检查 GitHub 中保存的部署密钥'
           : "${DEPLOY_SSH_KEY:?请先在仓库 Actions Secrets 中添加 DEPLOY_SSH_KEY}"
           : "${DEPLOY_KNOWN_HOSTS:?请先在仓库 Actions Secrets 中添加 DEPLOY_KNOWN_HOSTS}"
 
@@ -63,8 +71,12 @@ jobs:
           trap 'rm -rf -- "$ssh_dir"' EXIT
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/deploy_key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
-          ssh-keygen -y -f "$ssh_dir/deploy_key" >/dev/null
-          ssh-keygen -F 1.14.106.16 -f "$ssh_dir/known_hosts" >/dev/null
+          timeout --kill-after=5s 10s ssh-keygen -y -P '' -f "$ssh_dir/deploy_key" </dev/null >/dev/null
+          if ! ssh-keygen -F 1.14.106.16 -f "$ssh_dir/known_hosts" >/dev/null; then
+            printf '::error::DEPLOY_KNOWN_HOSTS 中未找到服务器身份记录，请重新复制对应记录。\n'
+            exit 1
+          fi
+          printf '密钥文件与服务器身份记录检查通过。\n'
 
           cat > "$ssh_dir/config" <<EOF
           Host leonardozi-server
@@ -78,13 +90,18 @@ jobs:
             HostKeyAlgorithms ssh-ed25519
             IdentitiesOnly yes
             BatchMode yes
+            ConnectionAttempts 1
             ConnectTimeout 20
             ServerAliveInterval 15
             ServerAliveCountMax 3
           EOF
 
-          ssh -F "$ssh_dir/config" leonardozi-server \
-            'test -d /www/wwwroot/leonardozi && test -w /www/wwwroot/leonardozi'
+          log_phase '[2/4] 检查 GitHub 到腾讯云的连接和目录权限'
+          timeout --kill-after=5s 45s ssh -F "$ssh_dir/config" leonardozi-server \
+            'test -d /www/wwwroot/leonardozi &&
+             test -w /www/wwwroot/leonardozi &&
+             command -v rsync >/dev/null &&
+             printf "SSH 连接、网站目录权限和 rsync 检查通过。\n"'
 
           export RSYNC_RSH="ssh -F \"$ssh_dir/config\""
           target='leonardozi-server:/www/wwwroot/leonardozi/'
@@ -93,12 +110,20 @@ jobs:
             --omit-dir-times
             --chmod=D755,F644
             --delay-updates
+            --info=progress2
+            --human-readable
+            --outbuf=L
+            --stats
+            --timeout=180
             --exclude=/.user.ini
             --exclude=/.well-known/
           )
 
           # 先上传资源，保留旧首页和旧文件。
+          log_phase '[3/4] 上传网站资源，下面显示传输进度和速度'
+          du -sh dist
           rsync "${options[@]}" --exclude=/index.html dist/ "$target"
           # 再更新首页，并删除已不在网站中的普通文件。
+          log_phase '[4/4] 发布首页并清理已移除的普通文件'
           rsync "${options[@]}" --delete-delay dist/ "$target"
-          printf '网站同步完成。\n'
+          log_phase '网站同步完成，请打开 http://1.14.106.16 检查'
