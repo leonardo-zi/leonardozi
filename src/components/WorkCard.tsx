@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type {
   Work,
@@ -15,6 +15,11 @@ interface WorkCardProps {
   onClick?: (work: Work, origin: { x: number; y: number }) => void;
   isFirst?: boolean;
   lang: "cn" | "en";
+}
+
+function coverAssetKey(src: string): string {
+  const url = publicAssetUrl(src);
+  return typeof window === "undefined" ? url : new URL(url, window.location.href).href;
 }
 
 function getPlacementStyle(placement: WorkCardCoverForegroundPlacement): CSSProperties {
@@ -133,7 +138,7 @@ function CrossfadeVideo({
   preload?: "none" | "metadata" | "auto";
   crossfade: { fadeDurationMs: number; preloadLeadMs?: number };
   fit?: "contain" | "cover";
-  onReady?: () => void;
+  onReady?: (src: string) => void;
 }) {
   const aRef = useRef<HTMLVideoElement | null>(null);
   const bRef = useRef<HTMLVideoElement | null>(null);
@@ -156,7 +161,7 @@ function CrossfadeVideo({
   const reportReady = () => {
     if (readyOnceRef.current) return;
     readyOnceRef.current = true;
-    onReady?.();
+    onReady?.(src);
   };
 
   const startFadeTo = (nextIndex: 0 | 1) => {
@@ -237,6 +242,7 @@ function CrossfadeVideo({
               reportReady();
             }}
             onPlay={(e) => applyPlaybackRate(e.currentTarget)}
+            onError={reportReady}
             onTimeUpdate={() => handleTimeUpdate(index)}
           />
         );
@@ -247,7 +253,8 @@ function CrossfadeVideo({
 
 function renderForegroundNode(
   foreground: WorkCardCoverForeground,
-  onMediaLoaded?: () => void
+  onMediaLoaded: (src: string) => void,
+  priority: boolean
 ) {
   if (foreground.type === "image") {
     return (
@@ -256,10 +263,10 @@ function renderForegroundNode(
         alt=""
         aria-hidden
         className="block h-auto w-full object-contain"
-        loading="lazy"
+        loading={priority ? "eager" : "lazy"}
         decoding="async"
-        onLoad={onMediaLoaded}
-        onError={onMediaLoaded}
+        onLoad={() => onMediaLoaded(foreground.src)}
+        onError={() => onMediaLoaded(foreground.src)}
       />
     );
   }
@@ -301,20 +308,20 @@ function renderForegroundNode(
           if (typeof playbackRate === "number") {
             e.currentTarget.playbackRate = playbackRate;
           }
-          onMediaLoaded?.();
+          onMediaLoaded(foreground.src);
         }}
         onLoadedMetadata={(e) => {
           if (typeof playbackRate === "number") {
             e.currentTarget.playbackRate = playbackRate;
           }
-          onMediaLoaded?.();
+          onMediaLoaded(foreground.src);
         }}
         onPlay={(e) => {
           if (typeof playbackRate === "number") {
             e.currentTarget.playbackRate = playbackRate;
           }
         }}
-        onError={onMediaLoaded}
+        onError={() => onMediaLoaded(foreground.src)}
       />
     );
   }
@@ -352,10 +359,10 @@ function renderForegroundNode(
                     ? `${Math.max(0, item.widthRatio) * 100}%`
                     : undefined,
             }}
-            loading="lazy"
+            loading={priority ? "eager" : "lazy"}
             decoding="async"
-            onLoad={onMediaLoaded}
-            onError={onMediaLoaded}
+            onLoad={() => onMediaLoaded(item.src)}
+            onError={() => onMediaLoaded(item.src)}
           />
         );
       })}
@@ -367,8 +374,17 @@ export default function WorkCard({ work, onClick, isFirst, lang }: WorkCardProps
   const [reducedMotion, setReducedMotion] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [isInView, setIsInView] = useState(Boolean(isFirst));
-  const [coverBgLoaded, setCoverBgLoaded] = useState(false);
-  const [coverFgLoadedCount, setCoverFgLoadedCount] = useState(0);
+  const [readyCoverAssets, setReadyCoverAssets] = useState<Set<string>>(() => new Set());
+  const coverRef = useRef<HTMLDivElement | null>(null);
+
+  // 按资源记录就绪状态：缓存 load 事件可能早于父组件的 effect，不能在挂载后清零。
+  const markCoverAssetReady = useCallback((src: string) => {
+    const url = coverAssetKey(src);
+    setReadyCoverAssets((ready) => {
+      if (ready.has(url)) return ready;
+      return new Set(ready).add(url);
+    });
+  }, []);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const cardRef = useRef<HTMLElement | null>(null);
 
@@ -384,8 +400,6 @@ export default function WorkCard({ work, onClick, isFirst, lang }: WorkCardProps
   useEffect(() => {
     setImageLoaded(false);
     setIsInView(Boolean(isFirst));
-    setCoverBgLoaded(false);
-    setCoverFgLoadedCount(0);
   }, [work.image, work.id, isFirst]);
 
   useEffect(() => {
@@ -394,23 +408,26 @@ export default function WorkCard({ work, onClick, isFirst, lang }: WorkCardProps
     if (img.complete && img.naturalWidth > 0) setImageLoaded(true);
   }, [work.image, work.id]);
 
-  const coverFgExpected = useMemo(() => {
-    if (!work.cardCover?.foreground) return 0;
-    const fg = work.cardCover.foreground;
-    if (fg.type === "image" || fg.type === "video") return 1;
-    return fg.items.filter((item) => item.type === "image").length;
+  const coverForegroundSources = useMemo(() => {
+    const foreground = work.cardCover?.foreground;
+    if (!foreground) return [];
+    if (foreground.type === "image" || foreground.type === "video") return [foreground.src];
+    return foreground.items.flatMap((item) => item.type === "image" ? [item.src] : []);
   }, [work.cardCover?.foreground]);
 
   useEffect(() => {
-    if (!work.cardCover) return;
-    const bg = work.cardCover.background;
-    if (bg.type === "color" || bg.type === "reactbits") {
-      setCoverBgLoaded(true);
-    }
-    if (coverFgExpected === 0) {
-      setCoverFgLoadedCount(0);
-    }
-  }, [work.cardCover, coverFgExpected]);
+    // 补查浏览器已从缓存取出的媒体，不依赖 load/metadata 事件再次触发。
+    const cover = coverRef.current;
+    if (!cover) return;
+    cover.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
+      if (img.complete) markCoverAssetReady(img.currentSrc || img.src);
+    });
+    cover.querySelectorAll<HTMLVideoElement>("video").forEach((video) => {
+      if (video.readyState >= HTMLMediaElement.HAVE_METADATA || video.error) {
+        markCoverAssetReady(video.currentSrc || video.src);
+      }
+    });
+  }, [work.cardCover, markCoverAssetReady]);
 
   useEffect(() => {
     if (isInView) return;
@@ -475,7 +492,13 @@ export default function WorkCard({ work, onClick, isFirst, lang }: WorkCardProps
   const imageSettleDurationMs = durationMs + (useLightProfile ? 260 : 320);
   const isPriorityImage = Boolean(isFirst);
   const hasNewCardCover = Boolean(work.cardCover);
-  const coverFgLoaded = coverFgExpected === 0 ? true : coverFgLoadedCount >= coverFgExpected;
+  const coverBackground = work.cardCover?.background;
+  const coverBgLoaded =
+    !coverBackground ||
+    coverBackground.type === "color" ||
+    coverBackground.type === "reactbits" ||
+    readyCoverAssets.has(coverAssetKey(coverBackground.src));
+  const coverFgLoaded = coverForegroundSources.every((src) => readyCoverAssets.has(coverAssetKey(src)));
   const settled = hasNewCardCover ? isInView && coverBgLoaded && coverFgLoaded : isInView && imageLoaded;
   const metaVisible = reducedMotion ? true : settled;
 
@@ -529,7 +552,7 @@ export default function WorkCard({ work, onClick, isFirst, lang }: WorkCardProps
   })();
 
   const coverContent = hasNewCardCover ? (
-    <div className="relative block h-full w-full overflow-hidden" style={imageRevealStyle}>
+    <div ref={coverRef} className="relative block h-full w-full overflow-hidden" style={imageRevealStyle}>
       {work.cardCover?.background.type === "color" && (
         <div
           className="absolute bottom-0 right-0 h-full w-full"
@@ -544,8 +567,8 @@ export default function WorkCard({ work, onClick, isFirst, lang }: WorkCardProps
           className="absolute inset-0 block h-full w-full object-cover"
           decoding="async"
           loading={isPriorityImage ? "eager" : "lazy"}
-          onLoad={() => setCoverBgLoaded(true)}
-          onError={() => setCoverBgLoaded(true)}
+          onLoad={(event) => markCoverAssetReady(event.currentTarget.src)}
+          onError={(event) => markCoverAssetReady(event.currentTarget.src)}
         />
       )}
       {work.cardCover?.background.type === "video" && work.cardCover.background.crossfade && (
@@ -558,7 +581,7 @@ export default function WorkCard({ work, onClick, isFirst, lang }: WorkCardProps
           preload={work.cardCover.background.preload}
           crossfade={work.cardCover.background.crossfade}
           fit="cover"
-          onReady={() => setCoverBgLoaded(true)}
+          onReady={markCoverAssetReady}
         />
       )}
       {work.cardCover?.background.type === "video" && !work.cardCover.background.crossfade && (
@@ -572,8 +595,8 @@ export default function WorkCard({ work, onClick, isFirst, lang }: WorkCardProps
           controls={work.cardCover.background.controls ?? false}
           preload={work.cardCover.background.preload ?? "metadata"}
           poster={work.cardCover.background.poster ? publicAssetUrl(work.cardCover.background.poster) : undefined}
-          onLoadedData={() => setCoverBgLoaded(true)}
-          onError={() => setCoverBgLoaded(true)}
+          onLoadedData={(event) => markCoverAssetReady(event.currentTarget.src)}
+          onError={(event) => markCoverAssetReady(event.currentTarget.src)}
         />
       )}
       {work.cardCover?.background.type === "reactbits" &&
@@ -596,9 +619,7 @@ export default function WorkCard({ work, onClick, isFirst, lang }: WorkCardProps
                   : ({ transform: `scale(${foregroundScale})`, transformOrigin: "center" } as const)
               }
             >
-              {renderForegroundNode(work.cardCover.foreground, () => {
-                setCoverFgLoadedCount((count) => Math.min(coverFgExpected, count + 1));
-              })}
+              {renderForegroundNode(work.cardCover.foreground, markCoverAssetReady, isPriorityImage)}
             </div>
           </div>
         </div>
