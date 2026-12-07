@@ -1,0 +1,104 @@
+name: 部署网站到腾讯云
+
+"on":
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一时间只执行一次部署，避免同时修改服务器文件。
+concurrency:
+  group: leonardozi-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: 获取网站代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 准备 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 构建网站
+        run: |
+          npm run build
+          test -s dist/index.html
+
+      - name: 准备文件同步工具
+        run: |
+          if ! command -v rsync >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y rsync
+          fi
+
+      - name: 同步网站到腾讯云
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${DEPLOY_SSH_KEY:?请先在仓库 Actions Secrets 中添加 DEPLOY_SSH_KEY}"
+          : "${DEPLOY_KNOWN_HOSTS:?请先在仓库 Actions Secrets 中添加 DEPLOY_KNOWN_HOSTS}"
+
+          umask 077
+          ssh_dir="$(mktemp -d "$RUNNER_TEMP/leonardozi-ssh.XXXXXX")"
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          ssh-keygen -y -f "$ssh_dir/deploy_key" >/dev/null
+          ssh-keygen -F 1.14.106.16 -f "$ssh_dir/known_hosts" >/dev/null
+
+          cat > "$ssh_dir/config" <<EOF
+          Host leonardozi-server
+            HostName 1.14.106.16
+            Port 22
+            User webdeploy
+            IdentityFile "$ssh_dir/deploy_key"
+            UserKnownHostsFile "$ssh_dir/known_hosts"
+            GlobalKnownHostsFile /dev/null
+            StrictHostKeyChecking yes
+            HostKeyAlgorithms ssh-ed25519
+            IdentitiesOnly yes
+            BatchMode yes
+            ConnectTimeout 20
+            ServerAliveInterval 15
+            ServerAliveCountMax 3
+          EOF
+
+          ssh -F "$ssh_dir/config" leonardozi-server \
+            'test -d /www/wwwroot/leonardozi && test -w /www/wwwroot/leonardozi'
+
+          export RSYNC_RSH="ssh -F \"$ssh_dir/config\""
+          target='leonardozi-server:/www/wwwroot/leonardozi/'
+          options=(
+            -rlptz
+            --omit-dir-times
+            --chmod=D755,F644
+            --delay-updates
+            --exclude=/.user.ini
+            --exclude=/.well-known/
+          )
+
+          # 先上传资源，保留旧首页和旧文件。
+          rsync "${options[@]}" --exclude=/index.html dist/ "$target"
+          # 再更新首页，并删除已不在网站中的普通文件。
+          rsync "${options[@]}" --delete-delay dist/ "$target"
+          printf '网站同步完成。\n'
