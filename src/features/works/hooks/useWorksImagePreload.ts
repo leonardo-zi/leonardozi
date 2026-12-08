@@ -2,6 +2,23 @@ import { useEffect, useState } from "react";
 import type { Work } from "../../../works/types";
 import { publicAssetUrl } from "../../../utils/publicAssetUrl";
 
+/** Only warm media rendered by the card, rather than its legacy detail fallback. */
+function getCoverImages(work: Work): string[] {
+  if (!work.cardCover) return [work.image, work.overlayIcon].filter((src): src is string => Boolean(src));
+
+  const { background, foreground } = work.cardCover;
+  const images: string[] = [];
+  if (background.type === "image") images.push(background.src);
+  if (background.type === "video" && background.poster) images.push(background.poster);
+  if (foreground?.type === "image") images.push(foreground.src);
+  if (foreground?.type === "stack") {
+    for (const item of foreground.items) {
+      if (item.type === "image") images.push(item.src);
+    }
+  }
+  return images;
+}
+
 function preloadAsset(src: string) {
   return new Promise<void>((resolve) => {
     const img = new Image();
@@ -40,8 +57,7 @@ export function useWorksImagePreload(worksInterleaved: Work[]) {
     const criticalWorks = worksInterleaved.slice(0, 3);
     const criticalSet = new Set<string>();
     for (const work of criticalWorks) {
-      if (work.image) criticalSet.add(work.image);
-      if (work.overlayIcon) criticalSet.add(work.overlayIcon);
+      for (const src of getCoverImages(work)) criticalSet.add(src);
     }
     const criticalAssets = Array.from(criticalSet);
 
@@ -61,8 +77,9 @@ export function useWorksImagePreload(worksInterleaved: Work[]) {
 
     const restSet = new Set<string>();
     for (const work of worksInterleaved.slice(3)) {
-      if (work.image) restSet.add(work.image);
-      if (work.overlayIcon) restSet.add(work.overlayIcon);
+      for (const src of getCoverImages(work)) {
+        if (!criticalSet.has(src)) restSet.add(src);
+      }
     }
     const restAssets = Array.from(restSet);
     const warmRest = () => {

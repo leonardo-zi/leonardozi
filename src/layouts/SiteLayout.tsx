@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, type Variants, useReducedMotion } from "framer-motion";
 import { Icon, addCollection } from "@iconify/react";
-import { icons as materialSymbolsLight } from "@iconify-json/material-symbols-light";
+import { materialSymbolsLight } from "../icons/materialSymbolsLight";
 import { NavLink, Outlet } from "react-router-dom";
 import LenisPreventScrollArea from "../components/LenisPreventScrollArea";
 import { SIDEBAR_SECTION_NAV } from "../config/sidebarNav";

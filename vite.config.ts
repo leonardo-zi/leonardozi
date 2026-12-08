@@ -56,13 +56,30 @@ function albumExistingPlugin(): Plugin {
   };
 }
 
+/** Figma capture is useful locally, but should not be requested by public visitors. */
+function localCaptureOnlyPlugin(): Plugin {
+  return {
+    name: "local-figma-capture-only",
+    apply: "build",
+    transformIndexHtml: {
+      order: "pre",
+      handler(html) {
+        return html.replace(
+          /<script\b[^>]*\bsrc=["']https:\/\/mcp\.figma\.com\/mcp\/html-to-design\/capture\.js["'][^>]*>\s*<\/script>\s*/g,
+          ""
+        );
+      },
+    },
+  };
+}
+
 export default defineConfig({
   // 使用绝对路径，保证在 /work/:id 等深链刷新时仍能正确加载 /assets/*
   base: "/",
   define: {
     __SITE_LAST_COMMIT_DATE__: JSON.stringify(getSiteLastCommitDate()),
   },
-  plugins: [react(), tailwindcss(), albumExistingPlugin()],
+  plugins: [react(), tailwindcss(), albumExistingPlugin(), localCaptureOnlyPlugin()],
   server: {
     port: 4414,
   },

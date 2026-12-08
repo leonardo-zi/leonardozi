@@ -71,32 +71,6 @@ export default function WorksPage() {
     navigate(`/work/${encodeURIComponent(id)}`, { replace: true });
   }, [searchParams, navigate]);
 
-  useEffect(() => {
-    const nextWorkImage =
-      (worksInterleaved[1]?.image ?? worksLeftColumn[1]?.image ?? worksRightColumn[0]?.image) || null;
-
-    if (!nextWorkImage) return;
-
-    const run = () => {
-      const img = new Image();
-      img.decoding = "async";
-      img.src = nextWorkImage;
-    };
-
-    if ("requestIdleCallback" in window) {
-      const idleId = (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout?: number }) => number }).requestIdleCallback(
-        run,
-        { timeout: 1200 }
-      );
-      return () => {
-        (window as unknown as { cancelIdleCallback?: (n: number) => void }).cancelIdleCallback?.(idleId);
-      };
-    }
-
-    const t = setTimeout(run, 350);
-    return () => clearTimeout(t);
-  }, [worksInterleaved, worksLeftColumn, worksRightColumn]);
-
   const openWorkDetails = (work: Work) => {
     navigate(`/work/${work.id}`);
   };
