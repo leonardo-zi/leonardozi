@@ -37,7 +37,7 @@ export const work00Tenet: Work = {
     foreground: {
       type: "video",
       // 黑底 H.264 避免部分浏览器在透明 WebM 循环边界停止播放。
-      src: "./works/tenet/tenet.mp4",
+      src: "./works/tenet/tenet-preview.mp4",
       placement: { mode: "centerRatio", widthRatio: 0.55 },
       playbackRate: 1.2,
       autoPlay: true,
@@ -45,7 +45,7 @@ export const work00Tenet: Work = {
       loop: true,
       playsInline: true,
       controls: false,
-      preload: "metadata",
+      preload: "auto",
     },
   },
   detailMedia: [
