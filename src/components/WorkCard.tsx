@@ -9,6 +9,7 @@ import type {
 import { publicAssetUrl } from "../utils/publicAssetUrl";
 import OfficialDarkVeil from "./DarkVeilWrapper";
 import SmartImage from "./SmartImage";
+import ForegroundVideo from "./ForegroundVideo";
 
 interface WorkCardProps {
   work: Work;
@@ -288,42 +289,7 @@ function renderForegroundNode(
         />
       );
     }
-    return (
-      <video
-        src={publicAssetUrl(foreground.src)}
-        className="block h-auto w-full object-contain"
-        ref={(el) => {
-          if (el && typeof playbackRate === "number") {
-            el.playbackRate = playbackRate;
-          }
-        }}
-        autoPlay={foreground.autoPlay ?? true}
-        muted={foreground.muted ?? true}
-        playsInline={foreground.playsInline ?? true}
-        loop={foreground.loop ?? true}
-        controls={foreground.controls ?? false}
-        preload={foreground.preload ?? "metadata"}
-        onContextMenu={(e) => e.preventDefault()}
-        onCanPlay={(e) => {
-          if (typeof playbackRate === "number") {
-            e.currentTarget.playbackRate = playbackRate;
-          }
-          onMediaLoaded(foreground.src);
-        }}
-        onLoadedMetadata={(e) => {
-          if (typeof playbackRate === "number") {
-            e.currentTarget.playbackRate = playbackRate;
-          }
-          onMediaLoaded(foreground.src);
-        }}
-        onPlay={(e) => {
-          if (typeof playbackRate === "number") {
-            e.currentTarget.playbackRate = playbackRate;
-          }
-        }}
-        onError={() => onMediaLoaded(foreground.src)}
-      />
-    );
+    return <ForegroundVideo foreground={foreground} onMediaLoaded={onMediaLoaded} />;
   }
 
   return (

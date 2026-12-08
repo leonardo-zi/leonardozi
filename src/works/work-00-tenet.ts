@@ -36,7 +36,8 @@ export const work00Tenet: Work = {
     background: { type: "color", color: "#000000" },
     foreground: {
       type: "video",
-      src: "./works/tenet/tenet.webm",
+      // 黑底 H.264 避免部分浏览器在透明 WebM 循环边界停止播放。
+      src: "./works/tenet/tenet.mp4",
       placement: { mode: "centerRatio", widthRatio: 0.55 },
       playbackRate: 1.2,
       autoPlay: true,
