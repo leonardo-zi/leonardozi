@@ -7,10 +7,8 @@ import {
   musicStaggerItemReduced,
 } from "../../motion/presets";
 import AlbumCard from "./components/AlbumCard";
-import { useMusicLoadCursor } from "./hooks/useMusicLoadCursor";
 
 export default function MusicPage() {
-  const { musicLoadCursor, advanceMusicSlot } = useMusicLoadCursor(albumItems.length);
   const reduceMotion = useReducedMotion();
   const itemVariants = reduceMotion ? musicStaggerItemReduced : musicStaggerItem;
   const containerVariants = reduceMotion ? musicStaggerContainerReduced : musicStaggerContainer;
@@ -24,7 +22,7 @@ export default function MusicPage() {
     >
       {albumItems.map((item, i) => (
         <motion.div key={item.id} variants={itemVariants} className="min-w-0">
-          <AlbumCard item={item} index={i} loadCursor={musicLoadCursor} onSlotReady={advanceMusicSlot} />
+          <AlbumCard item={item} index={i} />
         </motion.div>
       ))}
     </motion.div>

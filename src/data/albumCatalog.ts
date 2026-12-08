@@ -1,6 +1,7 @@
 import { albumDisplayForFile } from "./albumDisplayOverrides";
 import { ALBUM_RELEASE_ISO } from "./albumReleases";
 import albumExistingFiles from "virtual:album-existing";
+import { ALBUM_IMAGE_VARIANTS, ALBUM_VIDEO_VARIANTS } from "./albumMediaVariants";
 
 const ALBUM_MEDIA_EXT = /\.(webp|webm|mp4|png|jpe?g)$/i;
 
@@ -12,7 +13,7 @@ export function isAlbumMediaFilename(name: string): boolean {
 export function albumPublicUrl(file: string): string {
   const rawBase = import.meta.env.BASE_URL;
   const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
-  return `${base}album/${encodeURIComponent(file)}`;
+  return `${base}album/${file.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 function releaseIsoForFile(file: string): string {
@@ -66,12 +67,21 @@ export type AlbumItem = {
   album: string;
   artist: string;
   year: string;
+  srcSet?: string;
+  poster?: string;
 };
 
 export function buildAlbumItems(rows: readonly AlbumMediaRow[]): AlbumItem[] {
   const collator = "zh-Hans-CN";
   const staged = rows.map((row, sortIndex) => {
-    const image = albumPublicUrl(row.file);
+    const optimizedVideo = ALBUM_VIDEO_VARIANTS[row.file];
+    const image = albumPublicUrl(optimizedVideo?.file ?? row.file);
+    const poster = optimizedVideo ? albumPublicUrl(optimizedVideo.poster) : undefined;
+    const responsiveImage = ALBUM_IMAGE_VARIANTS[row.file];
+    const srcSet = responsiveImage
+      ? [...responsiveImage.variants, { file: row.file, width: responsiveImage.width }]
+        .map((variant) => `${albumPublicUrl(variant.file)} ${variant.width}w`).join(", ")
+      : undefined;
     const mediaType = albumMediaType(row.file);
     const parsed = parseArtistAlbumFromFile(row.file);
     const year = formatReleaseLabel(row.releaseIso);
@@ -81,6 +91,8 @@ export function buildAlbumItems(rows: readonly AlbumMediaRow[]): AlbumItem[] {
       return {
         sortIndex,
         image,
+        srcSet,
+        poster,
         mediaType,
         album,
         artist,
@@ -92,6 +104,8 @@ export function buildAlbumItems(rows: readonly AlbumMediaRow[]): AlbumItem[] {
     return {
       sortIndex,
       image,
+      srcSet,
+      poster,
       mediaType,
       album: stem,
       artist: "Unknown Artist",
@@ -110,6 +124,8 @@ export function buildAlbumItems(rows: readonly AlbumMediaRow[]): AlbumItem[] {
   return staged.map((item, i) => ({
     id: `album-${i + 1}`,
     image: item.image,
+    srcSet: item.srcSet,
+    poster: item.poster,
     mediaType: item.mediaType,
     album: item.album,
     artist: item.artist,
